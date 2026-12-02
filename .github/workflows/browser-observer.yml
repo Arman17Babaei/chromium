@@ -1,0 +1,52 @@
+name: Browser observer (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: URL to inspect (authorized targets only)
+        required: true
+        default: https://example.com
+        type: string
+      duration_seconds:
+        description: Duration in seconds (1-3600)
+        required: true
+        default: '30'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-observer
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    runs-on: [self-hosted, linux, x64, chromium-observer]
+    timeout-minutes: 70
+    steps:
+      - name: Fetch only the observer
+        uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            tools/browser_observer
+          persist-credentials: false
+
+      - name: Observe browser events
+        working-directory: tools/browser_observer
+        env:
+          OBSERVER_URL: ${{ inputs.target_url }}
+          OBSERVER_DURATION: ${{ inputs.duration_seconds }}
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --disable-pip-version-check -r requirements.txt
+          .venv/bin/python -m playwright install chromium
+          install -d -m 700 "$HOME/observations"
+          .venv/bin/python observe.py \
+            --url "$OBSERVER_URL" \
+            --duration "$OBSERVER_DURATION" \
+            --output "$HOME/observations/${GITHUB_RUN_ID}.jsonl"
+          echo "Events saved to runner user's ~/observations/${GITHUB_RUN_ID}.jsonl"
